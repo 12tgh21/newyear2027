@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>2027 新年祝福动画</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0a0204;
+    touch-action: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  #hint {
+    position: fixed;
+    right: 14px;
+    bottom: 12px;
+    color: rgba(255, 220, 140, 0.45);
+    font-size: 12px;
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hint">轻触屏幕重新播放</div>
+<script>
+(function () {
+  const canvas = document.getElementById('cv');
+  const ctx = canvas.getContext('2d');
+
+  const TOTAL_SECONDS = 47.0;
+
+  const FONT_LIST = [
+    '"STXingkai", "华文行楷", "Kaiti SC", "KaiTi", "楷体", serif',
+    '"FZShuTi", "方正舒体", "STKaiti", "KaiTi", serif',
+    '"STHupo", "华文琥珀", "SimHei", "黑体", sans-serif',
+    '"LiSu", "隶书", "STKaiti", "KaiTi", serif',
+    '"YouYuan", "幼圆", "PingFang SC", "Microsoft YaHei", sans-serif',
+    '"PingFang SC", "Microsoft YaHei", "SimHei", sans-serif'
+  ];
+  let FONT_FAMILY = FONT_LIST[Math.floor(Math.random() * FONT_LIST.length)];
+  try {
+    const last = localStorage.getItem('ny_font_idx');
+    let idx = Math.floor(Math.random() * FONT_LIST.length);
+    if (FONT_LIST.length > 1 && String(idx) === last) {
+      idx = (idx + 1) % FONT_LIST.length;
+    }
+    localStorage.setItem('ny_font_idx', String(idx));
+    FONT_FAMILY = FONT_LIST[idx];
+  } catch (e) {}
+
+  const FIREWORK_COLORS = [
+    [255, 215, 0],
+    [90, 170, 255],
+    [185, 110, 255],
+    [255, 120, 190],
+    [120, 255, 160],
+    [255, 90, 90],
+    [255, 255, 255]
+  ];
+
+  const WISHES = [
+    ['平安喜乐 祝我 祝你 祝我们', 0.05, 0.13, 'L', 9.50],
+    ['今岁常喜 朝夕多胜意', 0.05, 0.50, 'L', 9.85],
+    ['祝我们 一年四季都浪漫', 0.05, 0.58, 'L', 10.20],
+    ['保持热爱 奔赴下一场山海', 0.05, 0.66, 'L', 10.55],
+    ['愿一切美好都如期而至', 0.95, 0.48, 'R', 10.90],
+    ['把鸡毛蒜皮 换成风和日丽', 0.95, 0.56, 'R', 11.25],
+    ['奔向新的一岁 一生顺遂', 0.95, 0.64, 'R', 11.60],
+    ['千日顺 百顺 千日长', 0.95, 0.72, 'R', 11.95],
+    ['和更好的自己碰面', 0.50, 0.81, 'C', 12.30],
+    ['新的一年 祝你乘风破浪 一帆风顺', 0.50, 0.88, 'C', 12.65],
+    ['羊年好景好前程', 0.50, 0.95, 'C', 13.00]
+  ];
+let W = 1280, H = 720, DPR = 1;
+let cycleStart = performance.now();
+let lastTime = performance.now();
+
+const stars = [];
+const particles = [];
+const fireworks = [];
+const decors = [];
+const meteors = [];
+
+let fireworkAcc = 0, goldBurstAcc = 0, smallFwAcc = 0, trailAcc = 0, meteorAcc = 0;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
+const easeInOut = p => p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+const easeOut = p => 1 - Math.pow(1 - p, 3);
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.floor(W * DPR);
+  canvas.height = Math.floor(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+for (let i = 0; i < 200; i++) {
+  stars.push({
+    x: Math.random(),
+    y: Math.random(),
+    r: 0.6 + Math.random() * 1.9,
+    phase: Math.random() * Math.PI * 2
+  });
+}
+
+function resetCycle() {
+  cycleStart = performance.now();
+  lastTime = cycleStart;
+  particles.length = 0;
+  fireworks.length = 0;
+  decors.length = 0;
+  meteors.length = 0;
+  fireworkAcc = goldBurstAcc = smallFwAcc = trailAcc = meteorAcc = 0;
+}
+
+window.addEventListener('pointerdown', resetCycle);
+
+function getLayout() {
+  const portrait = H > W;
+  const base = portrait
+    ? Math.min(W / 780, H / 1500) * 1.18
+    : Math.min(W / 1280, H / 720);
+  return {
+    portrait,
+    base,
+    cx: W / 2,
+    cy: H / 2
+  };
+}
+
+function update(t, dt) {
+  const lay = getLayout();
+  const base = lay.base;
+
+  if (t > 6.8 && t < 21.2 && decors.length < 36 && Math.random() < 0.09) {
+    const type = Math.floor(Math.random() * 4);
+    decors.push({
+      type,
+      x: Math.random() * W,
+      y: H * (0.10 + Math.random() * 0.82),
+      vx: rand(-16, 16),
+      vy: rand(-26, -8),
+      size: rand(13, 28) * Math.max(0.65, base * 1.15),
+      rot: Math.random() * Math.PI * 2,
+      vrot: rand(-1.4, 1.4),
+      phase: Math.random() * Math.PI * 2,
+      color: FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)]
+    });
+  }
+
+  for (let i = decors.length - 1; i >= 0; i--) {
+    const d = decors[i];
+    d.x += d.vx * dt + Math.sin(t * 1.6 + d.phase) * 14 * dt;
+    d.y += d.vy * dt;
+    d.rot += d.vrot * dt;
+    if (d.y < -80) d.y = H + 60;
+    if (d.x < -80) d.x = W + 60;
+    if (d.x > W + 80) d.x = -60;
+  }
+if (t > 21.5) {
+  meteorAcc += dt;
+  if (meteorAcc > 1.9) {
+    meteorAcc = 0;
+    meteors.push({
+      x: W * rand(0.25, 0.95),
+      y: H * rand(0.02, 0.25),
+      vx: -rand(260, 440),
+      vy: rand(130, 220),
+      life: 1.1,
+      maxLife: 1.1
+    });
+  }
+}
+for (let i = meteors.length - 1; i >= 0; i--) {
+  const m = meteors[i];
+  m.x += m.vx * dt;
+  m.y += m.vy * dt;
+  m.life -= dt;
+  if (m.life <= 0) meteors.splice(i, 1);
+}
+
+for (let i = particles.length - 1; i >= 0; i--) {
+  const p = particles[i];
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  p.vy += p.gravity * dt;
+  const d = Math.exp(-p.drag * dt);
+  p.vx *= d;
+  p.vy *= d;
+  p.life -= dt;
+  if (p.life <= 0) particles.splice(i, 1);
+}
+
+for (let i = fireworks.length - 1; i >= 0; i--) {
+  const f = fireworks[i];
+  f.age += dt;
+  if (!f.exploded) {
+    f.x += f.vx * dt;
+    f.y += f.vy * dt;
+    f.vy += 300 * dt * Math.max(0.65, base);
+    if (Math.random() < 0.72) {
+      const life = rand(0.35, 0.75);
+      particles.push({
+        x: f.x + rand(-2.5, 2.5),
+        y: f.y + rand(-2.5, 2.5),
+        vx: rand(-15, 15),
+        vy: rand(18, 55),
+        maxLife: life,
+        life,
+        color: [255, 232, 185],
+        size: rand(1.4, 3.2),
+        gravity: 25,
+        drag: 2.0
+      });
+    }
+    if (f.vy >= 0 || f.age >= f.fuse) {
+      explode(f, base);
+    }
+  }
+  if (f.exploded && f.age > f.fuse + 0.48) {
+    fireworks.splice(i, 1);
+  }
+}
+
+if (t > 0.4 && t < 7.0) {
+  trailAcc += dt;
+  if (trailAcc > 0.024) {
+    trailAcc = 0;
+    const sp = sheepStage1Pos(t);
+    for (let k = 0; k < 2; k++) {
+      const life = rand(0.5, 1.1);
+      particles.push({
+        x: sp.x + rand(-14, 14) * base,
+        y: sp.y + rand(-14, 14) * base,
+        vx: rand(-24, 24),
+        vy: rand(-24, 24),
+        maxLife: life,
+        life,
+        color: [255, 246, 210],
+        size: rand(1.5, 3.8) * Math.max(0.7, base),
+        gravity: -12,
+        drag: 1.6
+      });
+    }
+  }
+}
+  if (t > 7.2 && t < 16.0) {
+    smallFwAcc += dt;
+    if (smallFwAcc > 0.42) {
+      smallFwAcc = 0;
+      spawnSmallBurst(W * rand(0.1, 0.9), H * rand(0.1, 0.78), base);
+    }
+  }
+
+  if (t >= 16.0 && t < 20.4) {
+    goldBurstAcc += dt;
+    if (goldBurstAcc > 0.16) {
+      goldBurstAcc = 0;
+      spawnGoldBurst(base);
+    }
+  }
+
+  if (t > 21.0) {
+    fireworkAcc += dt;
+    const interval = (t < 26.0) ? 0.38 : 0.22;
+    if (fireworkAcc > interval) {
+      fireworkAcc = 0;
+      spawnFirework(base);
+      if (Math.random() < 0.42) spawnFirework(base);
+    }
+  }
+}
+
+function getOrbitRadius(base) {
+  const lay = getLayout();
+  return lay.portrait ? Math.min(W, H) * 0.34 : Math.min(W, H) * 0.28;
+}
+
+function sheepStage1Pos(t) {
+  const lay = getLayout();
+  const R = getOrbitRadius(lay.base);
+  const p = easeInOut(clamp01((t - 0.5) / 5.5));
+  const a = Math.PI - p * Math.PI;
+  return {
+    x: lay.cx + Math.cos(a) * R,
+    y: lay.cy + Math.sin(a) * R
+  };
+}
+
+function spawnFirework(base) {
+  const startX = W * rand(0.08, 0.92);
+  const startY = H * rand(0.92, 1.0);
+  const targetY = H * rand(0.10, 0.42);
+  const g = 300 * Math.max(0.65, base);
+  const dist = Math.max(50, startY - targetY);
+  const vy = -Math.sqrt(2 * g * dist);
+  fireworks.push({
+    x: startX,
+    y: startY,
+    vx: rand(-25, 25),
+    vy,
+    fuse: Math.abs(vy) / g,
+    color: FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)],
+    shape: Math.floor(Math.random() * 4),
+    age: 0,
+    exploded: false
+  });
+}
+
+function explode(f, base) {
+  f.exploded = true;
+  const count = 90 + Math.floor(Math.random() * 70);
+  const speedScale = Math.max(0.72, base);
+  for (let i = 0; i < count; i++) {
+    let ang;
+    let speed = rand(120, 290) * speedScale;
+    if (f.shape === 0) {
+      ang = i * Math.PI * 2 / count;
+      if (i % 2 === 0) speed *= 0.72;
+    } else if (f.shape === 1) {
+      ang = i * Math.PI * 2 / count;
+      speed *= 0.55 + 0.45 * Math.cos(5 * ang);
+    } else if (f.shape === 2) {
+      const tt = i * Math.PI * 2 / count;
+      const hx = 16 * Math.pow(Math.sin(tt), 3);
+      const hy = -(13 * Math.cos(tt) - 5 * Math.cos(2 * tt)
+        - 2 * Math.cos(3 * tt) - Math.cos(4 * tt));
+      ang = Math.atan2(hy, hx);
+      speed *= 0.45 + 0.55 * (Math.hypot(hx, hy) / 16.0);
+    } else {
+      ang = i * Math.PI * 2 / count;
+      speed *= 0.45 + 0.55 * Math.abs(Math.sin(3 * ang));
+    }
+    const life = rand(0.9, 2.2);
+    const jitter = rand(-0.05, 0.05);
+    particles.push({
+      x: f.x,
+      y: f.y,
+      vx: Math.cos(ang) * speed + f.vx * 0.35,
+      vy: Math.sin(ang) * speed + f.vy * 0.35,
+      maxLife: life,
+      life,
+      size: rand(1.7, 4.2) * Math.max(0.75, base),
+      gravity: 45 * speedScale,
+      drag: 1.1,
+      color: [
+        clampByte(f.color[0] * (0.85 + jitter * 3) + (Math.random() - 0.5) * 30),
+        clampByte(f.color[1] * (0.85 + jitter * 3) + (Math.random() - 0.5) * 30),
+        clampByte(f.color[2] * (0.85 + jitter * 3) + (Math.random() - 0.5) * 30)
+      ]
+    });
+  }
+  for (let i = 0; i < 14; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const sp = rand(30, 115) * speedScale;
+    const life = rand(0.35, 0.8);
+    particles.push({
+      x: f.x,
+      y: f.y,
+      vx: Math.cos(ang) * sp,
+      vy: Math.sin(ang) * sp,
+      maxLife: life,
+      life,
+      size: rand(2.2, 4.2) * Math.max(0.75, base),
+      gravity: 20,
+      drag: 2.2,
+      color: [255, 255, 255]
+    });
+  }
+}
+
+function clampByte(v) {
+  return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+function spawnSmallBurst(x, y, base) {
+  const n = 22 + Math.floor(Math.random() * 14);
+  const c = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
+  for (let i = 0; i < n; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const sp = rand(55, 155) * Math.max(0.7, base);
+    const life = rand(0.55, 1.2);
+    particles.push({
+      x, y,
+      vx: Math.cos(ang) * sp,
+      vy: Math.sin(ang) * sp,
+      maxLife: life,
+      life,
+      color: c,
+      size: rand(1.5, 3.1) * Math.max(0.7, base),
+      gravity: 50,
+      drag: 1.5
+    });
+  }
+}
+function spawnGoldBurst(base) {
+  const lay = getLayout();
+  for (let i = 0; i < 65; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const speed = rand(80, 360) * Math.max(0.72, base);
+    const life = rand(0.7, 1.7);
+    particles.push({
+      x: lay.cx + rand(-35, 35),
+      y: lay.cy + rand(-35, 35),
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed,
+      maxLife: life,
+      life,
+      color: [255, 190 + Math.floor(Math.random() * 65), 45 + Math.floor(Math.random() * 115)],
+      size: rand(2, 5.2) * Math.max(0.75, base),
+      gravity: 55,
+      drag: 1.7
+    });
+  }
+}
+
+function drawSilkRibbon(t, yRatio, amp, freq, colorStr) {
+  const steps = 40;
+  const baseY = H * yRatio;
+  ctx.beginPath();
+  ctx.moveTo(-20, baseY - amp);
+  for (let i = 0; i <= steps; i++) {
+    const x = W * i / steps;
+    const y = baseY + Math.sin(x * 0.0048 * freq + t * 1.15) * amp;
+    ctx.lineTo(x, y - amp * 0.45);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const x = W * i / steps;
+    const y = baseY + Math.sin(x * 0.0048 * freq + t * 1.15 + 0.6) * amp;
+    ctx.lineTo(x, y + amp * 0.55);
+  }
+  ctx.closePath();
+  ctx.fillStyle = colorStr;
+  ctx.fill();
+}
+
+function drawFestiveBg(t) {
+  const base = getLayout().base;
+  const rg = ctx.createRadialGradient(W * 0.5, H * 0.46, 10, W * 0.5, H * 0.46, Math.max(W, H) * 0.86);
+  rg.addColorStop(0, '#8c1418');
+  rg.addColorStop(0.55, '#560a0f');
+  rg.addColorStop(1, '#1c0306');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, W, H);
+
+  drawSilkRibbon(t, 0.18, 75 * Math.max(0.65, base), 0.65, 'rgba(255,190,60,0.13)');
+  drawSilkRibbon(t + 1.4, 0.36, 95 * Math.max(0.65, base), -0.45, 'rgba(255,95,55,0.12)');
+  drawSilkRibbon(t + 2.8, 0.74, 82 * Math.max(0.65, base), 0.52, 'rgba(255,220,120,0.10)');
+
+  const sweep = Math.sin(t * 0.65) * W * 0.14;
+  const gL = ctx.createLinearGradient(0, 0, W * 0.45 + sweep, H);
+  gL.addColorStop(0, 'rgba(255,220,130,0.14)');
+  gL.addColorStop(0.6, 'rgba(255,170,70,0.05)');
+  gL.addColorStop(1, 'rgba(255,150,50,0)');
+  ctx.fillStyle = gL;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(W * 0.28 + sweep, 0);
+  ctx.lineTo(W * 0.48 + sweep, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+
+  const gR = ctx.createLinearGradient(W, 0, W * 0.55 - sweep, H);
+  gR.addColorStop(0, 'rgba(255,215,120,0.12)');
+  gR.addColorStop(0.6, 'rgba(255,160,60,0.04)');
+  gR.addColorStop(1, 'rgba(255,150,50,0)');
+  ctx.fillStyle = gR;
+  ctx.beginPath();
+  ctx.moveTo(W, 0);
+  ctx.lineTo(W * 0.72 - sweep, 0);
+  ctx.lineTo(W * 0.52 - sweep, H);
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.1);
+  const glowR = Math.min(W, H) * (0.42 + 0.05 * pulse);
+  const halo = ctx.createRadialGradient(W / 2, H * 0.48, 10, W / 2, H * 0.48, glowR);
+  halo.addColorStop(0, `rgba(255,200,80,${0.12 + 0.06 * pulse})`);
+  halo.addColorStop(0.55, `rgba(255,110,45,${0.05 + 0.03 * pulse})`);
+  halo.addColorStop(1, 'rgba(255,90,30,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 16; i++) {
+    const bx = ((i * 137.5 + t * (10 + (i % 4) * 4)) % (W + 160)) - 80;
+    const by = H * (0.12 + ((i * 53.0) % 76) / 100.0) + Math.sin(t * 0.9 + i) * 18;
+    const br = (26 + (i % 5) * 12) * Math.max(0.65, base);
+    const bokeh = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+    bokeh.addColorStop(0, 'rgba(255,228,140,0.12)');
+    bokeh.addColorStop(0.55, 'rgba(255,180,70,0.05)');
+    bokeh.addColorStop(1, 'rgba(255,150,50,0)');
+    ctx.fillStyle = bokeh;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawAuroraRibbon(t, yRatio, amp, freq, colorStr) {
+  const steps = 40;
+  const baseY = H * yRatio;
+  ctx.beginPath();
+  ctx.moveTo(-20, baseY - amp);
+  for (let i = 0; i <= steps; i++) {
+    const x = W * i / steps;
+    const y = baseY + Math.sin(x * 0.0038 * freq + t * 0.85) * amp
+      + Math.cos(x * 0.0019 + t * 0.5) * amp * 0.35;
+    ctx.lineTo(x, y - amp * 0.4);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const x = W * i / steps;
+    const y = baseY + Math.sin(x * 0.0038 * freq + t * 0.85 + 0.7) * amp;
+    ctx.lineTo(x, y + amp * 0.5);
+  }
+  ctx.closePath();
+  ctx.fillStyle = colorStr;
+  ctx.fill();
+}
+
+function drawNightBg(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#220c44');
+  g.addColorStop(0.55, '#14082a');
+  g.addColorStop(1, '#04020c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const base = Math.max(0.7, getLayout().base);
+  drawAuroraRibbon(t, 0.28, 85 * base, 0.8, 'rgba(120,80,255,0.12)');
+  drawAuroraRibbon(t + 2.0, 0.48, 100 * base, -0.65, 'rgba(70,170,255,0.10)');
+  drawAuroraRibbon(t + 4.0, 0.66, 75 * base, 0.5, 'rgba(255,110,190,0.08)');
+
+  const horizon = ctx.createRadialGradient(W * 0.5, H * 1.02, 10, W * 0.5, H * 1.02, W * 0.68);
+  horizon.addColorStop(0, 'rgba(255,160,70,0.16)');
+  horizon.addColorStop(0.55, 'rgba(140,70,200,0.06)');
+  horizon.addColorStop(1, 'rgba(10,5,25,0)');
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawStars(t) {
+  for (let i = 0; i < stars.length; i++) {
+    const s = stars[i];
+    const tw = 0.5 + 0.5 * Math.sin(t * 2.2 + s.phase);
+    const alpha = 0.16 + 0.74 * tw;
+    ctx.fillStyle = `rgba(255,250,235,${alpha})`;
+    const r = s.r * (0.7 + 0.55 * tw);
+    ctx.beginPath();
+    ctx.arc(s.x * W, s.y * H, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+function drawMeteors() {
+  for (let i = 0; i < meteors.length; i++) {
+    const m = meteors[i];
+    const a = clamp01(m.life / m.maxLife);
+    ctx.strokeStyle = `rgba(255,245,210,${a * 0.82})`;
+    ctx.lineWidth = Math.max(1.2, 2.6 * a);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x - m.vx * 0.12, m.y - m.vy * 0.12);
+    ctx.stroke();
+  }
+}
+
+function drawDecors(t) {
+  for (let i = 0; i < decors.length; i++) {
+    const d = decors[i];
+    let alpha = 0.88;
+    if (t < 7.5) alpha = clamp01((t - 6.8) / 0.7);
+    if (t > 20.4) alpha = clamp01(1 - (t - 20.4) / 1.0);
+    if (alpha <= 0.01) continue;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (d.type === 0) {
+      drawCloud(d.x, d.y, d.size * 1.1);
+    } else if (d.type === 1) {
+      drawRedPacket(d.x, d.y, d.size * 0.95, d.rot);
+    } else if (d.type === 2) {
+      drawIngot(d.x, d.y, d.size * 0.9);
+    } else {
+      drawConfetti(d.x, d.y, d.size * 0.42, d.rot, d.color);
+    }
+    ctx.restore();
+  }
+}
+
+function drawCloud(x, y, s) {
+  ctx.fillStyle = 'rgba(255,226,155,0.55)';
+  const r = s * 0.3;
+  ctx.beginPath();
+  ctx.roundRect(x - s * 1.2, y - s * 0.22, s * 2.4, s * 0.62, r);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x - s * 0.55, y - s * 0.25, s * 0.42, 0, Math.PI * 2);
+  ctx.arc(x + 0.05 * s, y - s * 0.42, s * 0.55, 0, Math.PI * 2);
+  ctx.arc(x + s * 0.65, y - s * 0.22, s * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawRedPacket(x, y, s, rot) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = 'rgba(215,35,35,0.95)';
+  ctx.beginPath();
+  ctx.roundRect(-s * 0.55, -s * 0.75, s * 1.1, s * 1.5, s * 0.2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,210,60,0.95)';
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIngot(x, y, s) {
+  ctx.fillStyle = 'rgba(255,195,40,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(x, y, s * 0.9, s * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,236,125,0.95)';
+  ctx.beginPath();
+  ctx.ellipse(x, y - s * 0.14, s * 0.52, s * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+function drawConfetti(x, y, s, rot, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},0.9)`;
+  ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
+  ctx.restore();
+}
+
+function drawGoldText(text, x, y, fontSize, alpha, align) {
+  if (alpha <= 0.002 || !text) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.font = `bold ${Math.max(8, fontSize)}px ${FONT_FAMILY}`;
+  ctx.textBaseline = 'middle';
+
+  let tx = x;
+  ctx.textAlign = 'left';
+  const tw = ctx.measureText(text).width;
+  if (align === 'C') tx = x - tw / 2;
+  else if (align === 'R') tx = x - tw;
+
+  ctx.fillStyle = 'rgba(50,12,0,0.72)';
+  ctx.fillText(text, tx + Math.max(1, fontSize * 0.025), y + Math.max(1.5, fontSize * 0.035));
+
+  const grad = ctx.createLinearGradient(tx, y - fontSize * 0.55, tx, y + fontSize * 0.55);
+  grad.addColorStop(0, '#fffee4');
+  grad.addColorStop(0.45, '#ffe36e');
+  grad.addColorStop(1, '#ffb014');
+  ctx.fillStyle = grad;
+  ctx.fillText(text, tx, y);
+
+  ctx.restore();
+}
+
+function drawStar(cx, cy, r, colorStr) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI / 2 + i * Math.PI / 5;
+    const rr = (i % 2 === 0) ? r : r * 0.45;
+    const x = cx + Math.cos(ang) * rr;
+    const y = cy + Math.sin(ang) * rr;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = colorStr;
+  ctx.fill();
+}
+
+function drawHeart(cx, cy, size, colorStr) {
+  ctx.beginPath();
+  const n = 36;
+  for (let i = 0; i <= n; i++) {
+    const tt = i * Math.PI * 2 / n;
+    const hx = 16 * Math.pow(Math.sin(tt), 3);
+    const hy = -(13 * Math.cos(tt) - 5 * Math.cos(2 * tt)
+      - 2 * Math.cos(3 * tt) - Math.cos(4 * tt));
+    const x = cx + hx * size / 16;
+    const y = cy + hy * size / 16;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = colorStr;
+  ctx.fill();
+}
+
+function drawStage1(t) {
+  const lay = getLayout();
+  const { cx, cy, base } = lay;
+  const R = getOrbitRadius(base);
+  const p = easeInOut(clamp01((t - 0.5) / 5.5));
+  const a = Math.PI - p * Math.PI;
+
+  let trackAlpha = 1;
+  if (t > 6.0) trackAlpha = clamp01(1 - (t - 6.0) / 1.0);
+  if (trackAlpha <= 0.002) return;
+
+  ctx.save();
+  ctx.globalAlpha = trackAlpha;
+
+  ctx.strokeStyle = 'rgba(255,180,40,0.18)';
+  ctx.lineWidth = Math.max(6, 20 * base);
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,215,0,0.68)';
+  ctx.lineWidth = Math.max(2.5, 7 * base);
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,235,170,0.4)';
+  ctx.lineWidth = Math.max(1, 2 * base);
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(10, R - 16 * base), 0, Math.PI * 2);
+  ctx.stroke();
+
+  for (let i = 0; i < 60; i++) {
+    const ang = i * Math.PI * 2 / 60;
+    const major = i % 5 === 0;
+    const x1 = cx + Math.cos(ang) * (R - 11 * base);
+    const y1 = cy + Math.sin(ang) * (R - 11 * base);
+    const x2 = cx + Math.cos(ang) * (R + 11 * base);
+    const y2 = cy + Math.sin(ang) * (R + 11 * base);
+    ctx.strokeStyle = major ? 'rgba(255,215,0,0.8)' : 'rgba(255,215,0,0.3)';
+    ctx.lineWidth = Math.max(1, (major ? 3 : 1.5) * base);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < 12; i++) {
+    const ang = t * 0.9 + i * Math.PI * 2 / 12;
+    const px = cx + Math.cos(ang) * R;
+    const py = cy + Math.sin(ang) * R;
+    const tw = 0.5 + 0.5 * Math.sin(t * 4 + i);
+    ctx.fillStyle = `rgba(255,245,200,${0.28 + 0.58 * tw})`;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(1.8, 3.6 * base), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const yFont = Math.min(W, H) * (lay.portrait ? 0.058 : 0.06);
+  const offset = R + 82 * base;
+  drawGoldText('2026', cx - offset, cy, yFont, 1, 'C');
+  drawGoldText('2027', cx + offset, cy, yFont, 1, 'C');
+
+  const sx = cx + Math.cos(a) * R;
+  const sy = cy + Math.sin(a) * R;
+  const tilt = Math.sin(t * 5.0) * 0.05;
+  ctx.save();
+  ctx.translate(sx, sy - 8 * base);
+  ctx.rotate(tilt);
+  drawSheep(0, 0, base * (lay.portrait ? 0.95 : 0.86), true, t);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawStage2(t) {
+  const lay = getLayout();
+  const { cx, cy, base, portrait } = lay;
+
+  const glowPulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+  const haloR = Math.min(W, H) * (0.38 + 0.04 * glowPulse);
+  const halo = ctx.createRadialGradient(cx, cy - 40 * base, 10, cx, cy - 40 * base, haloR);
+  halo.addColorStop(0, `rgba(255,190,60,${0.16 + 0.07 * glowPulse})`);
+  halo.addColorStop(0.55, `rgba(255,120,40,${0.06 + 0.04 * glowPulse})`);
+  halo.addColorStop(1, 'rgba(255,100,30,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 7; i++) {
+    const px = cx + Math.sin(t * 0.8 + i * 1.7) * W * 0.34;
+    const py = cy + Math.cos(t * 1.0 + i * 2.3) * H * 0.30;
+    const al = 0.35 + 0.35 * Math.sin(t * 2.4 + i);
+    if (al > 0.02) {
+      drawHeart(px, py, 13 * base * 1.1, `rgba(255,110,145,${al * 0.82})`);
+    }
+  }
+  for (let i = 0; i < 9; i++) {
+    const px = cx + Math.cos(t * 0.7 + i * 0.9) * W * 0.38;
+    const py = cy + Math.sin(t * 0.9 + i * 1.3) * H * 0.32;
+    const al = 0.5 + 0.5 * Math.sin(t * 3.0 + i * 1.5);
+    if (al > 0.02) {
+      drawStar(px, py, 9 * base * 1.15, `rgba(255,230,140,${al * 0.85})`);
+    }
+  }
+
+  const chars = ['新', '年', '快', '乐'];
+  const bigSize = portrait
+    ? Math.min(W * 0.21, 130)
+    : 136 * base;
+  const spacing = bigSize * 1.12;
+  const baseY = cy - (portrait ? H * 0.11 : 102 * base);
+
+  for (let i = 0; i < chars.length; i++) {
+    const appear = 7.0 + i * 0.26;
+    const p = clamp01((t - appear) / 0.55);
+    if (p <= 0) continue;
+    const scaleBounce = 1.0 + 0.08 * Math.sin(p * Math.PI);
+    const dy = (1 - easeOut(p)) * 46 * base;
+    const x = cx + (i - 1.5) * spacing;
+    drawGoldText(chars[i], x, baseY + dy, bigSize * scaleBounce, p, 'C');
+  }
+
+  const p2 = clamp01((t - 8.4) / 0.6);
+  if (p2 > 0) {
+    const subSize = portrait ? Math.min(W * 0.072, 44) : 48 * base;
+    drawGoldText('2027  好运常在', cx, cy + (portrait ? 10 : 52 * base), subSize, p2, 'C');
+  }
+
+  const wSize = portrait
+    ? Math.max(11.5, Math.min(W * 0.032, 17))
+    : Math.max(14, 24 * base);
+
+  for (let i = 0; i < WISHES.length; i++) {
+    const item = WISHES[i];
+    const t0 = item[4];
+    const p = clamp01((t - t0) / 0.6);
+    if (p <= 0) continue;
+    let wx = item[1] * W;
+    let wy = item[2] * H;
+    if (portrait && item[3] !== 'C') {
+      wx = item[1] < 0.5 ? W * 0.04 : W * 0.96;
+    }
+    drawGoldText(item[0], wx, wy, wSize, p * 0.96, item[3]);
+  }
+
+  const k = easeOut(clamp01((t - 7.0) / 1.1));
+  const ang = (t - 7.0) * 1.3 + Math.PI * 0.5;
+  const rx = W * (portrait ? 0.30 : 0.27) * k;
+  const ry = H * (portrait ? 0.13 : 0.17) * k;
+  const sx = cx + Math.cos(ang) * rx;
+  const sy = cy - (portrait ? H * 0.08 : 60 * base) + Math.sin(ang) * ry;
+  const bounce = Math.abs(Math.sin(t * 7.5)) * 14 * base;
+  const tilt = Math.sin(t * 7.5) * 0.08;
+
+  ctx.save();
+  ctx.translate(sx, sy - bounce);
+  ctx.rotate(tilt);
+  drawSheep(0, 0, base * 0.76 * (0.55 + 0.45 * k), true, t);
+  ctx.restore();
+}
+function drawStage3(t) {
+  const lay = getLayout();
+  const { cx, cy, base, portrait } = lay;
+
+  let alpha = 1;
+  if (t > 19.5) alpha = clamp01(1 - (t - 19.5) / 1.4);
+  if (alpha <= 0.002) return;
+
+  const p1 = clamp01((t - 16.0) / 0.7);
+  if (p1 > 0) {
+    const fs = portrait ? Math.min(W * 0.20, 128) : 155 * base;
+    drawGoldText('新年大吉', cx, cy - (portrait ? H * 0.09 : 52 * base), fs, alpha * p1, 'C');
+  }
+
+  const p2 = clamp01((t - 16.5) / 0.7);
+  if (p2 > 0) {
+    const fs = portrait ? Math.min(W * 0.055, 30) : 34 * base;
+    drawGoldText('HAPPY NEW YEAR 2027', cx, cy + (portrait ? -H * 0.02 : 44 * base), fs, alpha * p2, 'C');
+  }
+
+  const p3 = clamp01((t - 17.2) / 0.7);
+  if (p3 > 0) {
+    const fs = portrait ? Math.min(W * 0.062, 34) : 44 * base;
+    drawGoldText('祝愿大家 此刻 未来 都幸福', cx, cy + (portrait ? H * 0.09 : 142 * base), fs, alpha * p3, 'C');
+  }
+
+  if (p1 > 0.2 && alpha > 0.05) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const sideScale = portrait ? base * 0.65 : base * 0.62;
+    const sxOff = portrait ? W * 0.32 : W * 0.30;
+    drawSheep(cx - sxOff, cy + H * 0.22, sideScale, true, t);
+    drawSheep(cx + sxOff, cy + H * 0.22, sideScale, true, t + 1.2);
+    ctx.restore();
+  }
+}
+
+function drawSheep(x, y, s, withLantern, t) {
+  if (s <= 0.01) return;
+  ctx.save();
+  ctx.translate(x, y);
+
+  const outline = '#8a4e26';
+  const wool = '#fffcf4';
+  const woolShade = '#f2dabc';
+
+  const ell = (ex, ey, rx, ry) => {
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  const rrect = (rx, ry, rw, rh, r) => {
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, rw, rh, r);
+    ctx.fill();
+  };
+
+  ctx.fillStyle = 'rgba(255,190,75,0.20)';
+  ell(0, 57 * s, 54 * s, 11 * s);
+
+  drawHorn(-31 * s, -68 * s, s, true);
+  drawHorn(31 * s, -68 * s, s, false);
+
+  ctx.save();
+  ctx.translate(-46 * s, -52 * s);
+  ctx.rotate(-0.18);
+  ctx.fillStyle = outline;
+  rrect(-36 * s, -10 * s, 36 * s, 20 * s, 10 * s);
+  ctx.fillStyle = wool;
+  rrect(-33.5 * s, -8 * s, 31 * s, 16 * s, 8 * s);
+  ctx.fillStyle = '#ffaf9b';
+  rrect(-28 * s, -5 * s, 20 * s, 9 * s, 4.5 * s);
+  ctx.restore();
+ctx.save();
+ctx.translate(46 * s, -52 * s);
+ctx.rotate(0.18);
+ctx.fillStyle = outline;
+rrect(0, -10 * s, 36 * s, 20 * s, 10 * s);
+ctx.fillStyle = wool;
+rrect(2.5 * s, -8 * s, 31 * s, 16 * s, 8 * s);
+ctx.fillStyle = '#ffaf9b';
+rrect(8 * s, -5 * s, 20 * s, 9 * s, 4.5 * s);
+ctx.restore();
+
+ctx.fillStyle = '#7a4622';
+rrect(-28 * s, 33 * s, 20 * s, 18 * s, 9 * s);
+rrect(8 * s, 33 * s, 20 * s, 18 * s, 9 * s);
+ctx.fillStyle = '#a56638';
+ell(-18 * s, 39 * s, 6 * s, 3 * s);
+ell(18 * s, 39 * s, 6 * s, 3 * s);
+
+ctx.fillStyle = outline;
+ell(0, 30 * s, 40 * s, 18 * s);
+ctx.fillStyle = wool;
+ell(0, 29.5 * s, 37 * s, 15.5 * s);
+for (let i = 0; i < 5; i++) {
+  const px = -26 * s + i * 13 * s;
+  ell(px, 39.5 * s, 9 * s, 7.5 * s);
+}
+
+const jacket = ctx.createLinearGradient(0, -18 * s, 0, 34 * s);
+jacket.addColorStop(0, '#eb2c26');
+jacket.addColorStop(1, '#b61616');
+ctx.fillStyle = outline;
+rrect(-42 * s, -18 * s, 84 * s, 56 * s, 26 * s);
+ctx.fillStyle = jacket;
+rrect(-39 * s, -16 * s, 78 * s, 52 * s, 24 * s);
+
+ctx.fillStyle = '#ffd03e';
+rrect(-38 * s, 26 * s, 76 * s, 8 * s, 4 * s);
+ctx.strokeStyle = 'rgba(255,220,90,0.76)';
+ctx.lineWidth = Math.max(0.7, 1.8 * s);
+for (let i = -1; i <= 1; i++) {
+  ctx.beginPath();
+  ctx.arc(i * 19 * s, 27 * s, 8 * s, 0, Math.PI);
+  ctx.stroke();
+}
+
+ctx.strokeStyle = '#ffd444';
+ctx.lineWidth = Math.max(0.8, 2.2 * s);
+ctx.beginPath();
+ctx.moveTo(-9 * s, 7 * s); ctx.lineTo(9 * s, 7 * s);
+ctx.moveTo(-9 * s, 17 * s); ctx.lineTo(9 * s, 17 * s);
+ctx.stroke();
+ctx.fillStyle = '#ffd444';
+ell(0, 7 * s, 2.5 * s, 2.5 * s);
+ell(0, 17 * s, 2.5 * s, 2.5 * s);
+ctx.fillStyle = outline;
+rrect(-54 * s, -12 * s, 24 * s, 22 * s, 10 * s);
+ctx.fillStyle = jacket;
+rrect(-51 * s, -10 * s, 20 * s, 18 * s, 8 * s);
+ctx.fillStyle = '#ffd241';
+rrect(-54 * s, -11 * s, 5 * s, 20 * s, 2 * s);
+ctx.fillStyle = '#6e3e1e';
+ell(-51.5 * s, 0, 6.5 * s, 6 * s);
+
+ctx.save();
+ctx.translate(36 * s, -4 * s);
+ctx.rotate(0.42);
+ctx.fillStyle = outline;
+rrect(-4 * s, -10 * s, 24 * s, 20 * s, 9 * s);
+ctx.fillStyle = jacket;
+rrect(-2 * s, -8 * s, 20 * s, 16 * s, 8 * s);
+ctx.fillStyle = '#ffd241';
+rrect(15 * s, -9 * s, 5 * s, 18 * s, 2 * s);
+ctx.fillStyle = '#6e3e1e';
+ell(22.5 * s, 0, 6.5 * s, 6 * s);
+ctx.restore();
+
+ctx.strokeStyle = '#ffc832';
+ctx.lineWidth = Math.max(0.8, 2 * s);
+ctx.beginPath();
+ctx.arc(0, -11 * s, 12 * s, Math.PI * 1.12, Math.PI * 1.88);
+ctx.stroke();
+
+ctx.fillStyle = outline;
+ell(0, 0, 9 * s, 9 * s);
+const bell = ctx.createRadialGradient(-3 * s, -4 * s, 1, 0, 0, 12 * s);
+bell.addColorStop(0, '#fff8b4');
+bell.addColorStop(1, '#f5af19');
+ctx.fillStyle = bell;
+ell(0, 0, 7.5 * s, 7.5 * s);
+ctx.fillStyle = '#874b0f';
+ell(0, 1 * s, 2 * s, 2 * s);
+ctx.beginPath();
+ctx.moveTo(-5 * s, 2 * s); ctx.lineTo(5 * s, 2 * s);
+ctx.strokeStyle = '#874b0f';
+ctx.lineWidth = Math.max(0.6, 1.4 * s);
+ctx.stroke();
+
+ctx.fillStyle = outline;
+rrect(-38 * s, -24 * s, 76 * s, 15 * s, 10 * s);
+const scarfGrad = ctx.createLinearGradient(0, -23 * s, 0, -9 * s);
+scarfGrad.addColorStop(0, '#ffe26e');
+scarfGrad.addColorStop(1, '#f4a81c');
+ctx.fillStyle = scarfGrad;
+rrect(-35 * s, -22 * s, 70 * s, 11 * s, 8 * s);
+
+ctx.fillStyle = outline;
+rrect(14 * s, -18 * s, 18 * s, 34 * s, 7 * s);
+ctx.fillStyle = scarfGrad;
+rrect(16 * s, -16 * s, 14 * s, 30 * s, 5 * s);
+ctx.strokeStyle = '#dc8c14';
+ctx.lineWidth = Math.max(0.7, 1.6 * s);
+for (let i = 0; i < 4; i++) {
+  ctx.beginPath();
+  ctx.moveTo(18.5 * s + i * 3.2 * s, 14 * s);
+  ctx.lineTo(18.5 * s + i * 3.2 * s, 23 * s);
+  ctx.stroke();
+}
+ctx.fillStyle = outline;
+ell(0, -51 * s, 43 * s, 35 * s);
+ctx.fillStyle = woolShade;
+for (let i = 0; i < 14; i++) {
+  const a = -Math.PI + i * Math.PI / 13;
+  const px = Math.cos(a) * 34 * s;
+  const py = -51 * s + Math.sin(a) * 25 * s;
+  ell(px, py, 13.5 * s, 13.5 * s);
+}
+ctx.fillStyle = wool;
+for (let i = 0; i < 14; i++) {
+  const a = -Math.PI + i * Math.PI / 13;
+  const px = Math.cos(a) * 33 * s;
+  const py = -53 * s + Math.sin(a) * 24 * s;
+  ell(px, py, 12.5 * s, 12.5 * s);
+}
+ell(0, -52 * s, 34 * s, 24 * s);
+
+ctx.strokeStyle = 'rgba(155,95,55,0.68)';
+ctx.lineWidth = Math.max(0.8, 2 * s);
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.arc(-18 * s, -60 * s, 7 * s, Math.PI * 1.15, Math.PI * 1.85);
+ctx.stroke();
+ctx.beginPath();
+ctx.arc(18 * s, -60 * s, 7 * s, Math.PI * 1.15, Math.PI * 1.85);
+ctx.stroke();
+
+ctx.strokeStyle = '#442310';
+ctx.lineWidth = Math.max(1, 3.3 * s);
+ctx.beginPath();
+ctx.arc(-18 * s, -56 * s, 9 * s, Math.PI * 1.12, Math.PI * 1.88);
+ctx.stroke();
+ctx.beginPath();
+ctx.arc(18 * s, -56 * s, 9 * s, Math.PI * 1.12, Math.PI * 1.88);
+ctx.stroke();
+
+const drawBlush = (bx) => {
+  const bg = ctx.createRadialGradient(bx, -42 * s, 1, bx, -42 * s, 13 * s);
+  bg.addColorStop(0, 'rgba(255,120,105,0.64)');
+  bg.addColorStop(1, 'rgba(255,120,105,0)');
+  ctx.fillStyle = bg;
+  ell(bx, -42 * s, 13 * s, 9 * s);
+};
+drawBlush(-18 * s);
+drawBlush(18 * s);
+
+ctx.fillStyle = '#f28076';
+rrect(-4.5 * s, -48 * s, 9 * s, 5.5 * s, 2.5 * s);
+
+ctx.fillStyle = '#5c1c14';
+ctx.beginPath();
+ctx.arc(0, -22 * s, 13 * s, Math.PI, 0, false);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle = '#eb5252';
+ctx.beginPath();
+ctx.arc(0, -22 * s, 9.5 * s, Math.PI, 0, false);
+ctx.closePath();
+ctx.fill();
+ctx.fillStyle = '#ff9b9b';
+ell(0, -29 * s, 6 * s, 3.8 * s);
+  ctx.fillStyle = outline;
+  ctx.beginPath();
+  ctx.arc(0, -60 * s, 30 * s, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+
+  const hatGrad = ctx.createLinearGradient(0, -106 * s, 0, -66 * s);
+  hatGrad.addColorStop(0, '#f53a30');
+  hatGrad.addColorStop(1, '#ba1212');
+  ctx.fillStyle = hatGrad;
+  ctx.beginPath();
+  ctx.arc(0, -63 * s, 27 * s, Math.PI, 0, false);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = outline;
+  rrect(-32 * s, -82 * s, 64 * s, 12 * s, 5 * s);
+  ctx.fillStyle = '#ffd441';
+  rrect(-30 * s, -80.5 * s, 60 * s, 9 * s, 4 * s);
+
+  ctx.fillStyle = '#2aa873';
+  rrect(-7 * s, -80 * s, 14 * s, 8 * s, 4 * s);
+  ctx.fillStyle = 'rgba(160,245,205,0.75)';
+  ell(-1.5 * s, -77 * s, 2.5 * s, 1.2 * s);
+
+  ctx.fillStyle = outline;
+  ell(0, -106 * s, 6 * s, 6 * s);
+  ctx.fillStyle = '#e82c24';
+  ell(0, -106 * s, 4.5 * s, 4.5 * s);
+
+  ctx.fillStyle = wool;
+  ell(-3 * s, -69 * s, 8 * s, 6 * s);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = Math.max(0.7, 1.6 * s);
+  ctx.beginPath();
+  ctx.arc(-2 * s, -69 * s, 5 * s, Math.PI * 0.8, Math.PI * 1.9);
+  ctx.stroke();
+
+  if (withLantern) {
+    const swing = Math.sin(t * 3.2) * 4 * s;
+    drawLantern(-63 * s + swing * 0.35, 8 * s + swing, s * 0.92, t);
+  }
+
+  ctx.restore();
+}
+
+function drawHorn(x, y, s, left) {
+  const dir = left ? -1 : 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + 14 * s);
+  ctx.quadraticCurveTo(x + dir * 6 * s, y - 10 * s, x + dir * 21 * s, y - 22 * s);
+  ctx.quadraticCurveTo(x + dir * 12 * s, y - 2 * s, x + dir * 12 * s, y + 16 * s);
+  ctx.closePath();
+  ctx.fillStyle = '#693a18';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(x + dir * 2 * s, y + 12 * s);
+  ctx.quadraticCurveTo(x + dir * 7 * s, y - 7 * s, x + dir * 17 * s, y - 17 * s);
+  ctx.quadraticCurveTo(x + dir * 9 * s, y, x + dir * 9 * s, y + 13 * s);
+  ctx.closePath();
+  ctx.fillStyle = '#ca883e';
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(110,58,22,0.75)';
+  ctx.lineWidth = Math.max(0.6, 1.7 * s);
+  ctx.beginPath();
+  ctx.arc(x + dir * 1 * s, y + 2 * s, 6 * s, 0, Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + dir * 4 * s, y - 6 * s, 5 * s, 0, Math.PI);
+  ctx.stroke();
+}
+  function drawLantern(cx, cy, s, t) {
+    ctx.strokeStyle = '#ffd241';
+    ctx.lineWidth = Math.max(0.8, 2.2 * s);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 34 * s);
+    ctx.lineTo(cx, cy - 22 * s);
+    ctx.stroke();
+
+    ctx.fillStyle = '#7d140c';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 1 * s, 24 * s, 21 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const lg = ctx.createRadialGradient(cx - 4 * s, cy - 4 * s, 2, cx, cy, 28 * s);
+    lg.addColorStop(0, '#ff5238');
+    lg.addColorStop(0.7, '#e2221c');
+    lg.addColorStop(1, '#a51010');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 1 * s, 21.5 * s, 19 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,200,70,0.38)';
+    ctx.lineWidth = Math.max(0.6, 1.3 * s);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 1 * s, 11 * s, 19 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd23a';
+    ctx.beginPath();
+    ctx.roundRect(cx - 12 * s, cy - 22 * s, 24 * s, 6 * s, 3 * s);
+    ctx.roundRect(cx - 11 * s, cy + 18 * s, 22 * s, 6 * s, 3 * s);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffe86e';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (s >= 0.85) {
+      ctx.font = `bold ${Math.max(8, 12.5 * s)}px ${FONT_FAMILY}`;
+      ctx.fillText('新年', cx, cy - 5 * s);
+      ctx.fillText('快乐', cx, cy + 7 * s);
+    } else {
+      ctx.font = `bold ${Math.max(8, 17 * s)}px ${FONT_FAMILY}`;
+      ctx.fillText('福', cx, cy + 1 * s);
+    }
+
+    ctx.fillStyle = '#ffc62d';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 26.5 * s, 3.5 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffc62d';
+    ctx.lineWidth = Math.max(0.8, 1.8 * s);
+    const sway = Math.sin(t * 4.0) * 2 * s;
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 2.4 * s, cy + 29 * s);
+      ctx.lineTo(cx + i * 2.8 * s + sway, cy + 41 * s);
+      ctx.stroke();
+    }
+  }
+
+  function drawParticles() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const lifeRatio = clamp01(p.life / p.maxLife);
+      const alpha = lifeRatio * lifeRatio;
+      if (alpha <= 0.008) continue;
+      const r = Math.max(0.6, p.size * (0.45 + 0.55 * lifeRatio));
+      ctx.fillStyle = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawFireworks() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < fireworks.length; i++) {
+      const f = fireworks[i];
+      if (!f.exploded) {
+        ctx.fillStyle = 'rgba(255,235,180,0.32)';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,250,230,0.96)';
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function render(t) {
+    if (t < 21.0) {
+      drawFestiveBg(t);
+    } else if (t < 22.0) {
+      drawFestiveBg(t);
+      ctx.save();
+      ctx.globalAlpha = clamp01((t - 21.0) / 1.0);
+      drawNightBg(t);
+      ctx.restore();
+    } else {
+      drawNightBg(t);
+    }
+
+    drawStars(t);
+    drawMeteors();
+    drawDecors(t);
+
+    if (t < 7.0) {
+      drawStage1(t);
+    } else if (t < 16.0) {
+      drawStage2(t);
+    } else if (t < 21.0) {
+      drawStage3(t);
+    }
+
+    drawParticles();
+    drawFireworks();
+
+    if (t > 45.0) {
+      const a = clamp01((t - 45.0) / 2.0);
+      ctx.fillStyle = `rgba(0,0,0,${a})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    let t = (now - cycleStart) / 1000;
+    if (t > TOTAL_SECONDS) {
+      resetCycle();
+      t = 0;
+    }
+    update(t, dt);
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    render(t);
+
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
