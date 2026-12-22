@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>冬将至，我与你 · 冬至</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: #03050a; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  const PHASE0 = 4000, PHASE1 = 8000, PHASE2 = 6000;
+  let phase = 0;
+  let phaseStart = performance.now();
+  const programStart = phaseStart;
+
+  const BLESSINGS = [
+    "冬至快乐  平安喜乐",
+    "祝你祝我祝我们",
+    "岁末将至  万事胜意",
+    "愿你三冬暖  愿你春不寒",
+    "冬至大如年  人间小团圆",
+    "所求皆如愿  所行化坦途"
+  ];
+  const BLESS_CYCLE = 1.9;
+
+  function seededRandom(seed) {
+    let t = seed >>> 0;
+    return function() {
+      t += 0x6D2B79F5;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const flakes = [], stars = [], plumSegs = [], cracks = [];
+  let crackW = -1, crackH = -1;
+  const plumBaseX = -30, plumBaseY = 1280 * 0.88;
+  let plumMaxDist = 1;
+
+  function initFlakes() {
+    const rnd = seededRandom(20241221);
+    for (let i = 0; i < 95; i++) {
+      const band = 0.10 + rnd() * 0.17;
+      const side = Math.floor(rnd() * 4);
+      let u, v;
+      if (side === 0) { u = rnd(); v = rnd() * band; }
+      else if (side === 1) { u = 1 - rnd() * band; v = rnd(); }
+      else if (side === 2) { u = rnd(); v = 1 - rnd() * band; }
+      else { u = rnd() * band; v = rnd(); }
+      flakes.push({ u, v, r: 8 + rnd() * 16, swayAmp: 4 + rnd() * 10,
+        swayPhase: rnd() * Math.PI * 2, swaySpeed: 0.3 + rnd() * 0.9,
+        rot0: rnd() * Math.PI * 2, rotSpeed: (rnd() - 0.5) * 0.7,
+        delay: rnd() * 1.6, baseAlpha: 0.45 + rnd() * 0.5 });
+    }
+  }
+
+  function initStars() {
+    const rnd = seededRandom(777);
+    for (let i = 0; i < 70; i++) {
+      stars.push({ u: rnd(), v: rnd() * 0.62, r: 0.8 + rnd() * 1.8, phase: rnd() * Math.PI * 2 });
+    }
+  }
+
+  function buildBranch(x1, y1, len, angle, depth, rnd) {
+    if (depth <= 0 || len < 6) return;
+    const x2 = x1 + Math.cos(angle) * len;
+    const y2 = y1 + Math.sin(angle) * len;
+    const dist = Math.hypot(x2 - plumBaseX, y2 - plumBaseY);
+    plumSegs.push({ x1, y1, x2, y2, w: depth * 1.3, dist, flower: false, r: 0 });
+    if (depth <= 2) plumSegs.push({ x1: x2, y1: y2, x2, y2, w: 0, dist, flower: true, r: 5 + rnd() * 4 });
+  const branches = 2 + Math.floor(rnd() * 2);
+  for (let i = 0; i < branches; i++) {
+    const na = angle + (rnd() - 0.5) * 1.4;
+    const nl = len * (0.55 + rnd() * 0.25);
+    buildBranch(x2, y2, nl, na, depth - 1, rnd);
+  }
+}
+
+function initPlum() {
+  plumSegs.length = 0;
+  const rnd = seededRandom(520);
+  buildBranch(plumBaseX, plumBaseY, 78, -1.05, 5, rnd);
+  plumMaxDist = 0;
+  for (const sg of plumSegs) if (sg.dist > plumMaxDist) plumMaxDist = sg.dist;
+}
+
+initFlakes(); initStars(); initPlum();
+
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+}
+window.addEventListener('resize', resize);
+resize();
+
+function enterPhase(p) { phase = p; phaseStart = performance.now(); }
+function onClick() {
+  if (phase === 0) enterPhase(1);
+  else if (phase === 3) enterPhase(0);
+}
+window.addEventListener('pointerdown', onClick);
+function tick(now) {
+  const el = now - phaseStart;
+  if (phase === 0 && el >= PHASE0) enterPhase(1);
+  else if (phase === 1 && el >= PHASE1) enterPhase(2);
+  else if (phase === 2 && el >= PHASE2) enterPhase(3);
+}
+
+const clamp01 = v => v < 0 ? 0 : (v > 1 ? 1 : v);
+const easeOut = t => { t = clamp01(t); return 1 - Math.pow(1 - t, 3); };
+const smooth = t => { t = clamp01(t); return t * t * (3 - 2 * t); };
+
+function drawTextCentered(text, cx, cy, font, alpha, color) {
+  if (alpha <= 0.01 || !text) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.font = font; ctx.fillStyle = color;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, cy);
+  ctx.restore();
+}
+function cjk(weight, sizePx) {
+  return `${weight} ${Math.max(1, Math.round(sizePx))}px "PingFang SC","Hiragino Sans GB","Microsoft YaHei","SimHei","Noto Sans CJK SC",sans-serif`;
+}
+
+function drawFlake(x, y, r, rot, alpha) {
+  if (alpha <= 0.01 || r <= 0.5) return;
+  ctx.save();
+  ctx.globalAlpha = clamp01(alpha);
+  ctx.translate(x, y); ctx.rotate(rot);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(1.0, r * 0.10);
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -r); ctx.stroke();
+    if (r > 8) {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.62); ctx.lineTo( r * 0.30, -r * 0.86);
+      ctx.moveTo(0, -r * 0.62); ctx.lineTo(-r * 0.30, -r * 0.86);
+      ctx.moveTo(0, -r * 0.38); ctx.lineTo( r * 0.18, -r * 0.52);
+      ctx.moveTo(0, -r * 0.38); ctx.lineTo(-r * 0.18, -r * 0.52);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawGlowSnowflake(cx, cy, R, alpha, time) {
+  ctx.save();
+  const d = R * 2.6;
+  const rgp = ctx.createRadialGradient(cx, cy, 0, cx, cy, d);
+  rgp.addColorStop(0,    `rgba(255,255,255,${0.45 * alpha})`);
+  rgp.addColorStop(0.35, `rgba(191,224,255,${0.22 * alpha})`);
+  rgp.addColorStop(0.70, `rgba(140,191,255,${0.08 * alpha})`);
+  rgp.addColorStop(1,    'rgba(0,0,0,0)');
+  ctx.fillStyle = rgp;
+  ctx.beginPath(); ctx.arc(cx, cy, d, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  drawFlake(cx, cy, R, time * 0.5, alpha);
+}
+
+function drawBorderFlakes(s, time, t) {
+  for (const f of flakes) {
+    let a = (phase === 1) ? smooth(clamp01((t - f.delay) / 0.7)) : 1;
+    a *= f.baseAlpha;
+    a *= 0.72 + 0.28 * Math.sin(time * 2 + f.swayPhase);
+    if (a <= 0.02) continue;
+    const x = f.u * W + Math.sin(time * f.swaySpeed + f.swayPhase) * f.swayAmp * s;
+    const y = f.v * H + Math.cos(time * f.swaySpeed * 0.7 + f.swayPhase) * f.swayAmp * s * 0.8;
+    drawFlake(x, y, f.r * s, f.rot0 + time * f.rotSpeed, a);
+  }
+}
+
+function drawStars(time, alpha) {
+  for (const st of stars) {
+    const tw = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(time * 2 + st.phase));
+    ctx.fillStyle = `rgba(255,255,255,${alpha * tw * 0.9})`;
+    ctx.beginPath(); ctx.arc(st.u * W, st.v * H, st.r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawMoon(x, y, r, alpha) {
+  ctx.save();
+  const d = r * 3.5;
+  const rgp = ctx.createRadialGradient(x, y, 0, x, y, d);
+  rgp.addColorStop(0,    `rgba(255,242,191,${0.55 * alpha})`);
+  rgp.addColorStop(0.45, `rgba(255,230,166,${0.20 * alpha})`);
+  rgp.addColorStop(1,    'rgba(0,0,0,0)');
+  ctx.fillStyle = rgp;
+  ctx.beginPath(); ctx.arc(x, y, d, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(255,247,217,${alpha})`;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(235,224,184,${alpha * 0.55})`;
+  ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.5, r * 0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + r * 0.15, y + r * 0.05, r * 0.28, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x - r * 0.55, y + r * 0.15, r * 0.18, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawPlumFlower(x, y, r, alpha) {
+  if (alpha <= 0.01 || r <= 0.5) return;
+  ctx.save();
+  ctx.globalAlpha = clamp01(alpha);
+  ctx.fillStyle = 'rgb(255,184,209)';
+  for (let i = 0; i < 5; i++) {
+    const a = Math.PI * 2 * i / 5 - Math.PI / 2;
+    const fx = x + Math.cos(a) * r * 0.7;
+    const fy = y + Math.sin(a) * r * 0.7;
+    ctx.beginPath(); ctx.ellipse(fx, fy, r * 0.55, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgb(255,128,128)';
+  ctx.beginPath(); ctx.arc(x, y, r * 0.22, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawPlum(s, alpha) {
+  const progress = alpha * plumMaxDist;
+  for (const seg of plumSegs) {
+    if (seg.dist > progress) continue;
+    const segA = clamp01((progress - seg.dist) / 40.0);
+    if (segA <= 0.01) continue;
+    if (seg.flower) drawPlumFlower(seg.x1 * s, seg.y1 * s, seg.r * s, segA * alpha);
+    else {
+      ctx.save();
+      ctx.globalAlpha = segA * alpha;
+      ctx.strokeStyle = 'rgb(89,64,51)';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.2, seg.w * s);
+      ctx.beginPath(); ctx.moveTo(seg.x1 * s, seg.y1 * s); ctx.lineTo(seg.x2 * s, seg.y2 * s); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function drawLantern(cx, topY, r, alpha, time) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(179,51,51,${alpha})`;
+  ctx.lineWidth = Math.max(1.2, r * 0.04);
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, topY); ctx.stroke();
+  const swing = Math.sin(time * 1.6 + cx * 0.01) * 0.05;
+  ctx.translate(cx, topY); ctx.rotate(swing); ctx.translate(-cx, -topY);
+  const bodyCy = topY + r * 1.05;
+  ctx.fillStyle = `rgba(230,38,38,${alpha})`;
+  ctx.beginPath(); ctx.ellipse(cx, bodyCy, r, r * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(255,102,89,${alpha * 0.6})`;
+  ctx.beginPath(); ctx.ellipse(cx - r * 0.1, bodyCy - r * 0.1, r * 0.35, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(255,204,89,${alpha})`;
+  ctx.fillRect(cx - r * 0.45, bodyCy - r * 1.0, r * 0.9, r * 0.22);
+  ctx.fillRect(cx - r * 0.45, bodyCy + r * 0.78, r * 0.9, r * 0.22);
+  ctx.strokeStyle = `rgba(255,191,89,${alpha})`;
+  ctx.lineWidth = Math.max(1.0, r * 0.05);
+  for (let i = 0; i < 5; i++) {
+    const tx = cx - r * 0.3 + i * r * 0.15;
+    ctx.beginPath(); ctx.moveTo(tx, bodyCy + r * 1.0); ctx.lineTo(tx, bodyCy + r * 1.4); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawSnowman(cx, cy, r, alpha) {
+  ctx.save();
+  ctx.fillStyle = `rgba(245,250,255,${alpha})`;
+  ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.1, r, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx, cy - r * 1.08, r * 0.72, r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(26,26,38,${alpha})`;
+  ctx.beginPath(); ctx.arc(cx - r * 0.24, cy - r * 1.24, r * 0.11, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + r * 0.24, cy - r * 1.24, r * 0.11, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(255,140,38,${alpha})`;
+  ctx.beginPath(); ctx.moveTo(cx - r * 0.05, cy - r * 1.15); ctx.lineTo(cx + r * 0.55, cy - r * 1.1); ctx.lineTo(cx - r * 0.05, cy - r * 1.0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = `rgba(230,51,51,${alpha})`;
+  ctx.fillRect(cx - r * 0.55, cy - r * 0.85, r * 1.1, r * 0.28);
+  ctx.fillStyle = `rgba(38,38,51,${alpha})`;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.arc(cx, cy - r * 0.4 + i * r * 0.35, r * 0.15, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDumplingBowl(cx, cy, scale, alpha, time) {
+  ctx.save();
+  ctx.fillStyle = `rgba(209,217,242,${alpha})`;
+  ctx.beginPath(); ctx.ellipse(cx, cy - 30 * scale, 60 * scale, 38 * scale, 0, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = `rgba(242,242,255,${alpha})`;
+  ctx.beginPath(); ctx.ellipse(cx, cy - 23 * scale, 60 * scale, 9 * scale, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(250,235,209,${alpha})`;
+  ctx.beginPath(); ctx.ellipse(cx, cy - 21 * scale, 54 * scale, 7 * scale, 0, 0, Math.PI * 2); ctx.fill();
+  const tx = [-36, -14, 14, 36, 0];
+  const ty = [-24, -26, -24, -22, -16];
+  for (let i = 0; i < 5; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.beginPath(); ctx.ellipse(cx + tx[i] * scale, cy + ty[i] * scale, 11 * scale, 7.5 * scale, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(230,235,255,${alpha * 0.6})`;
+    ctx.beginPath(); ctx.ellipse(cx + tx[i] * scale - 3 * scale, cy + ty[i] * scale - 1.5 * scale, 3.5 * scale, 2 * scale, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.35})`;
+  ctx.lineWidth = Math.max(1.2, 2 * scale);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const hx = cx + (i - 1) * 26 * scale;
+    const phaseOffset = time * 1.5 + i * 1.2;
+    ctx.beginPath();
+    for (let k = 0; k <= 22; k++) {
+      const yy = cy - 38 * scale - k * 3 * scale;
+      const xx = hx + Math.sin(phaseOffset + k * 0.28) * 6 * scale;
+      if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBlessingRotate(cx, cy, s, t, baseA) {
+  const fade = 0.45;
+  const localT = t - 0.6;
+  if (localT < 0) return;
+  const idx = Math.floor(localT / BLESS_CYCLE) % BLESSINGS.length;
+  const tt = localT % BLESS_CYCLE;
+  let a;
+  if (tt < fade) a = tt / fade;
+  else if (tt > BLESS_CYCLE - fade) a = (BLESS_CYCLE - tt) / fade;
+  else a = 1;
+  a *= baseA * 0.92;
+  if (a <= 0.01) return;
+  drawTextCentered(BLESSINGS[idx], cx, cy, cjk(400, 26 * s), a, 'rgb(220,235,255)');
+}
+
+function ensureCracks() {
+  if (W === crackW && H === crackH) return;
+  crackW = W; crackH = H;
+  cracks.length = 0;
+  const rnd = seededRandom(1221);
+  const base = Math.min(W, H);
+  for (let i = 0; i < 18; i++) {
+    let x, y, ang;
+    const side = Math.floor(rnd() * 4);
+    if (side === 0) { x = rnd() * W; y = 0; ang = Math.PI / 2; }
+    else if (side === 1) { x = W; y = rnd() * H; ang = Math.PI; }
+    else if (side === 2) { x = rnd() * W; y = H; ang = -Math.PI / 2; }
+    else { x = 0; y = rnd() * H; ang = 0; }
+    ang += (rnd() - 0.5) * 1.2;
+    const steps = 5 + Math.floor(rnd() * 9);
+    const path = [{ x, y }];
+    for (let k = 0; k < steps; k++) {
+      const len = (0.03 + rnd() * 0.06) * base;
+      ang += (rnd() - 0.5) * 0.9;
+      x += Math.cos(ang) * len; y += Math.sin(ang) * len;
+      path.push({ x, y });
+    }
+    cracks.push({ pts: path, delay: rnd() * 1.6 });
+    const branches = 1 + Math.floor(rnd() * 3);
+    for (let b = 0; b < branches; b++) {
+      const idx = 1 + Math.floor(rnd() * Math.max(1, path.length - 1));
+      const p0 = path[Math.min(idx, path.length - 1)];
+      let ba = ang + (rnd() > 0.5 ? 0.9 : -0.9) + (rnd() - 0.5) * 0.6;
+      let bx = p0.x, by = p0.y;
+      const bp = [{ x: bx, y: by }];
+      const bs = 2 + Math.floor(rnd() * 4);
+      for (let k = 0; k < bs; k++) {
+        const len = (0.02 + rnd() * 0.04) * base;
+        ba += (rnd() - 0.5) * 0.9;
+        bx += Math.cos(ba) * len; by += Math.sin(ba) * len;
+        bp.push({ x: bx, y: by });
+      }
+      cracks.push({ pts: bp, delay: rnd() * 1.6 + 0.4 });
+    }
+  }
+}
+
+function drawCracks(t, s) {
+  for (const c of cracks) {
+    const a = smooth(clamp01((t - c.delay) / 0.8)) * 0.55;
+    if (a <= 0.01) continue;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = 'rgb(190,220,255)';
+    ctx.lineWidth = Math.max(0.8, 1.2 * s);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(c.pts[0].x, c.pts[0].y);
+    for (let i = 1; i < c.pts.length; i++) ctx.lineTo(c.pts[i].x, c.pts[i].y);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+function drawEnding(s, t, time) {
+  const cx = W / 2, cy = H * 0.48;
+  const breath = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(time * 1.8));
+  const glowR = Math.max(W, H) * 0.42 * (0.92 + 0.08 * breath);
+  const rgp = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
+  rgp.addColorStop(0, `rgba(191,224,255,${0.18 * breath})`);
+  rgp.addColorStop(0.5, `rgba(115,173,255,${0.08 * breath})`);
+  rgp.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = rgp;
+  ctx.beginPath(); ctx.arc(cx, cy, glowR, 0, Math.PI * 2); ctx.fill();
+  for (let i = 0; i < 6; i++) {
+    const ang = time * 0.25 + i * Math.PI / 3;
+    const dist = Math.min(W, H) * 0.30;
+    const fx = cx + Math.cos(ang) * dist;
+    const fy = cy + Math.sin(ang) * dist * 0.75;
+    const fa = 0.25 + 0.2 * (0.5 + 0.5 * Math.sin(time * 2 + i));
+    drawFlake(fx, fy, 13 * s, time * 0.6 + i, fa);
+  }
+  for (let i = 0; i < 36; i++) {
+    const seed = i * 97.13;
+    const ux = Math.sin(seed) * 0.5 + 0.5;
+    const baseX = ux * W;
+    const speed = 18 + (i % 7) * 6;
+    const yy = H + 40 - ((time * speed + seed * 3) % (H + 80));
+    const xx = baseX + Math.sin(time * 1.4 + i) * 14 * s;
+    const rr = (1.2 + (i % 5) * 0.6) * s;
+    const aa = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(time * 2.5 + i * 1.7));
+    ctx.fillStyle = `rgba(255,245,217,${aa})`;
+    ctx.beginPath(); ctx.arc(xx, yy, rr, 0, Math.PI * 2); ctx.fill();
+  }
+  const endA = easeOut(clamp01(t / 1.8));
+  if (endA > 0.01) {
+    drawTextCentered("愿此冬安暖 · 岁岁常相见", cx, H * 0.63, cjk(400, 22 * s), endA * 0.95, 'rgb(235,242,255)');
+    const subA = easeOut(clamp01((t - 0.8) / 1.8));
+    drawTextCentered("— 冬至 · 完 —", cx, H * 0.69, cjk(400, 14 * s), subA * 0.7, 'rgb(180,205,240)');
+  }
+}
+
+function frame(now) {
+  tick(now);
+  const t = (now - phaseStart) / 1000;
+  const time = (now - programStart) / 1000;
+  const s = Math.min(W / 720.0, H / 1280.0);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#03050a';
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+  glow.addColorStop(0, 'rgba(28,48,88,0.51)');
+  glow.addColorStop(0.45, 'rgba(10,18,35,0.31)');
+  glow.addColorStop(1, 'rgba(3,5,10,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  if (phase === 2 || phase === 3) {
+    const k = (phase === 3) ? 1 : clamp01(t / 2.0);
+    ctx.fillStyle = `rgba(20,34,60,${70 * k / 255})`;
+    ctx.fillRect(0, 0, W, H);
+    ensureCracks();
+    drawCracks(phase === 3 ? 10.0 : t, s);
+  }
+  let sceneA = 0;
+  if (phase === 1) sceneA = clamp01(t / 1.2);
+  else if (phase === 2 || phase === 3) sceneA = 1;
+  if (sceneA > 0.01) {
+    drawStars(time, sceneA * 0.85);
+    const moonA = (phase === 1) ? easeOut(clamp01((t - 0.4) / 1.2)) : 1;
+    drawMoon(W * 0.78, H * 0.13, 42 * s, moonA);
+    const plumA = (phase === 1) ? easeOut(clamp01((t - 0.6) / 1.6)) : 1;
+    if (plumA > 0.01) drawPlum(s, plumA);
+    const lantA = (phase === 1) ? easeOut(clamp01((t - 0.5) / 1.0)) : 1;
+    if (lantA > 0.01) {
+      const lantY = H * 0.14 * lantA;
+      drawLantern(W * 0.13, lantY + 34 * s, 34 * s, lantA, time);
+      drawLantern(W * 0.87, lantY + 34 * s, 34 * s, lantA, time);
+    }
+    const smA = (phase === 1) ? easeOut(clamp01((t - 1.0) / 1.2)) : 1;
+    if (smA > 0.01) drawSnowman(W * 0.82, H * 0.66, 34 * s, smA);
+    const bowlA = (phase === 1) ? easeOut(clamp01((t - 0.8) / 1.2)) : 1;
+    if (bowlA > 0.01) {
+      const bowlY = H * 0.78 + (1 - bowlA) * 80 * s;
+      drawDumplingBowl(W * 0.5, bowlY, 1.15 * s, bowlA, time);
+      }
+    }
+    if (phase >= 1) drawBorderFlakes(s, time, t);
+    if (phase === 0) {
+      const cx = W / 2, cy = H * 0.44;
+      const R = 72 * s * (0.92 + 0.08 * Math.sin(time * 2.2));
+      const a = clamp01(t / 0.7);
+      if (a > 0.01) drawGlowSnowflake(cx, cy, R, a, time);
+    }
+    let aPrompt = 0;
+    if (phase === 0) aPrompt = clamp01((t - 0.6) / 0.9);
+    else if (phase === 1) aPrompt = 1 - clamp01(t / 0.45);
+    if (aPrompt > 0.01) {
+      const cx = W / 2, cy = H * 0.44;
+      drawTextCentered("轻触窗户，看看我写给你冬至祝福", cx, cy + 150 * s, cjk(400, 21 * s), aPrompt * 0.92, 'rgb(215,228,255)');
+      const pulse = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(time * 3.0));
+      drawTextCentered("轻触开启", cx, cy + 200 * s, cjk(400, 16 * s), aPrompt * pulse, 'rgb(170,200,245)');
+    }
+    let aMain = 0;
+    if (phase === 1) aMain = easeOut(clamp01((t - 0.3) / 1.0));
+    else if (phase === 2 || phase === 3) aMain = 1;
+    if (aMain > 0.01) {
+      const mainY = H * 0.28 + (1 - aMain) * 20 * s;
+      const blessY = H * 0.50;
+      const blessSize = 26 * s;
+      drawTextCentered("冬将至，我与你", W / 2, mainY, cjk(700, 44 * s), aMain, 'rgb(240,246,255)');
+      if (phase === 1) drawBlessingRotate(W / 2, blessY, s, t, aMain);
+      else drawTextCentered(BLESSINGS[BLESSINGS.length - 1], W / 2, blessY, cjk(400, blessSize), 0.95, 'rgb(220,235,255)');
+    }
+    if (phase === 2 || phase === 3) {
+      const aEng = (phase === 3) ? 1 : easeOut(clamp01((t - 1.2) / 1.4));
+      drawTextCentered("WINTER IS COMING · YOU AND ME", W / 2, H - 100 * s, cjk(400, 14 * s), aEng * 0.85, 'rgb(180,205,240)');
+    }
+    drawTextCentered("冬将至，我与你", W / 2, 46 * s, cjk(400, 17 * s), 0.9, 'rgb(225,235,255)');
+    if (phase === 3) drawEnding(s, t, time);
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
